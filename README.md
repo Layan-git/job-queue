@@ -1,40 +1,76 @@
 # Distributed Job Queue
 
-A production‑style job queue built with **FastAPI**, **Redis**, and **Python**. Supports priority queues, automatic retries, and a dead‑letter queue.
+![tests](https://github.com/Layan-git/job-queue/actions/workflows/tests.yml/badge.svg)
+
+A production-style job queue built with **FastAPI**, **Redis**, and **Python**. Supports priority queues, automatic retries, a dead-letter queue, and a live dashboard.
 
 ## Architecture
 
-- **API** (`main.py`) – FastAPI endpoints to submit jobs and check status.
-- **Redis** – In‑memory queue and persistent job storage.
-- **Worker** (`worker.py`) – Background process that picks jobs from queues, executes them, and updates status.
+```
+client ──POST /jobs──► FastAPI (main.py) ──LPUSH──► Redis queues: high / normal / low
+                                                         │
+                                         worker.py ◄─BRPOP (high first)
+                                            │
+                     success ──► status "completed"
+                     failure ──► retry in the SAME priority queue (up to 3 attempts)
+                                 └─► 3rd failure ──► dead_letter_queue, status "dead"
+```
+
+- **API** (`main.py`) – submit jobs, check status, list recent jobs, queue stats.
+- **Redis** – in-memory queues and job storage.
+- **Worker** (`worker.py`) – picks jobs in priority order, simulates work and failures, handles retries.
+- **Dashboard** (`dashboard.html`) – submit jobs and watch queues and statuses update live.
 
 ## Features
 
-- ✅ Priority queues: `high`, `normal`, `low`
-- ✅ Automatic retries (up to 3 attempts) with random failure simulation
-- ✅ Dead‑letter queue for permanently failed jobs
-- ✅ Job status: `pending` → `completed` / `dead`
-- ✅ Interactive API docs at `/docs`
-- ✅ Simple dashboard at `/dashboard`
+- ✅ Priority queues: `high`, `normal`, `low` (invalid priorities are rejected with `422`)
+- ✅ Automatic retries (up to 3 attempts) that **keep the job's original priority**
+- ✅ Dead-letter queue for permanently failed jobs
+- ✅ Job status: `pending` → `retrying` → `completed` / `dead`
+- ✅ Live dashboard at `/dashboard` and interactive API docs at `/docs`
+- ✅ Unit tests (pytest + fakeredis), Docker Compose, and GitHub Actions CI
+
+## API
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/jobs?priority=high` | Submit a job (JSON body = payload) |
+| `GET` | `/jobs/{job_id}` | Job status (`404` if unknown) |
+| `GET` | `/jobs` | 50 most recent jobs |
+| `GET` | `/stats` | Queue lengths and dead-letter count |
+| `GET` | `/dashboard` | Live dashboard |
+
+```bash
+curl -X POST "http://localhost:8000/jobs?priority=high" -H "Content-Type: application/json" -d '{"task": "send_email"}'
+```
+
+## Run with Docker (recommended)
+
+```bash
+docker compose up --build
+# open http://localhost:8000/dashboard
+```
 
 ## Run locally
 
 ```bash
-# Install Redis
-brew install redis
-brew services start redis
+brew install redis && brew services start redis
 
-# Clone the repo
-git clone https://github.com/Layan-git/job-queue.git
-cd job-queue
-
-# Set up Python environment
 python3 -m venv venv
 source venv/bin/activate
-pip install fastapi uvicorn redis
+pip install -r requirements.txt
 
-# Start the API server
-uvicorn main:app --reload
+uvicorn main:app --reload     # terminal 1: API
+python worker.py              # terminal 2: worker
+```
 
-# In another terminal, start the worker
-python worker.py
+Settings (environment variables): `REDIS_HOST`, `REDIS_PORT`, `FAILURE_RATE` (default `0.3`), `WORK_SECONDS` (default `2`).
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Tests use `fakeredis`, so no Redis server is needed.

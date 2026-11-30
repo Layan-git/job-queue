@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Queue Dashboard</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; background: #f6f7f9; color: #1f2937; }
+    h1 { margin-top: 0; }
+    .cards { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+    .card { background: #fff; border-radius: 10px; padding: 14px 18px; min-width: 120px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .card b { display: block; font-size: 26px; }
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px; overflow: hidden; }
+    th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #eef0f3; font-size: 14px; }
+    .completed { color: #15803d; } .pending { color: #b45309; } .retrying { color: #2563eb; } .dead { color: #b91c1c; }
+    form { margin-bottom: 20px; }
+  </style>
+</head>
+<body>
+  <h1>Job Queue Dashboard</h1>
+
+  <form id="new-job">
+    <input id="task" placeholder="Task name" value="send_email" required>
+    <select id="priority">
+      <option>high</option><option selected>normal</option><option>low</option>
+    </select>
+    <button>Submit job</button>
+  </form>
+
+  <div class="cards" id="cards"></div>
+
+  <table>
+    <thead><tr><th>Job ID</th><th>Priority</th><th>Status</th><th>Retries</th><th>Payload</th></tr></thead>
+    <tbody id="jobs"></tbody>
+  </table>
+
+  <script>
+    async function refresh() {
+      const stats = await (await fetch("/stats")).json();
+      const cards = Object.entries(stats.queues).map(([p, n]) => `<div class="card">${p} queue<b>${n}</b></div>`);
+      cards.push(`<div class="card">dead letter<b>${stats.dead_letter}</b></div>`);
+      document.getElementById("cards").innerHTML = cards.join("");
+
+      const jobs = await (await fetch("/jobs")).json();
+      document.getElementById("jobs").innerHTML = jobs.map(j => `
+        <tr><td>${j.id.slice(0, 8)}</td><td>${j.priority}</td>
+        <td class="${j.status}">${j.status}</td><td>${j.retries}</td>
+        <td>${JSON.stringify(j.payload)}</td></tr>`).join("");
+    }
+
+    document.getElementById("new-job").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const priority = document.getElementById("priority").value;
+      await fetch(`/jobs?priority=${priority}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ task: document.getElementById("task").value }),
+      });
+      refresh();
+    });
+
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>
